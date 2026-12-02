@@ -35,6 +35,13 @@ from ._transport import VERSION as __version__
 from ._transport import ProoflineError, RunNowRefusal
 from .client import AsyncProoflineClient, ProoflineClient, ReviewFilters
 from .exports import ExportDataset, ExportFormat, ExportPage
+from .findings import (
+    FindingGroup,
+    FindingRecord,
+    FindingSource,
+    collect_findings,
+    group_findings,
+)
 from .knowledge import KnowledgeResult
 from .outcomes import AssessmentGap, CheckGap, ReviewOutcome
 
@@ -56,6 +63,9 @@ __all__ = [
     "ExportPage",
     "FileReviewRequest",
     "FileReviewResponse",
+    "FindingGroup",
+    "FindingRecord",
+    "FindingSource",
     "KnowledgeResult",
     "PatchReviewRequest",
     "PatchReviewResponse",
@@ -79,5 +89,7 @@ __all__ = [
     "StopResponse",
     "UploadedReport",
     "__version__",
+    "collect_findings",
+    "group_findings",
     "models",
 ]
