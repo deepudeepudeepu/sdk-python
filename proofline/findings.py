@@ -42,6 +42,8 @@ def _severity_rank(severity: str) -> int:
 def _normalized_set(values: Collection[str] | None, *, casefold: bool) -> frozenset[str] | None:
     if values is None:
         return None
+    if isinstance(values, (str, bytes)):
+        raise TypeError("Pass filter values as a collection of strings, not a single string.")
     if casefold:
         return frozenset(item.strip().upper() for item in values)
     return frozenset(values)
@@ -224,34 +226,40 @@ def _primary_sort_key(record: FindingRecord) -> tuple[int, int]:
 
 def group_findings(records: Iterable[FindingRecord]) -> list[FindingGroup]:
     """Group findings by semantic fingerprint while preserving un-fingerprinted items."""
-    buckets: dict[str, list[FindingRecord]] = {}
-    fingerprints: dict[str, str | None] = {}
+    buckets: dict[tuple[bool, str | int], list[FindingRecord]] = {}
+    fingerprints: dict[tuple[bool, str | int], str | None] = {}
+    group_keys: dict[tuple[bool, str | int], str] = {}
     for index, record in enumerate(records):
         fingerprint = record.finding_fingerprint
         if fingerprint is not None:
-            key = fingerprint
+            bucket_key: tuple[bool, str | int] = (True, fingerprint)
+            group_key = fingerprint
         else:
-            key = f"finding:{record.source}:{record.assessment_id}:{record.id}:{index}"
-        if key not in buckets:
-            buckets[key] = []
-            fingerprints[key] = fingerprint
-        buckets[key].append(record)
+            bucket_key = (False, index)
+            group_key = f"finding:{record.source}:{record.assessment_id}:{record.id}:{index}"
+        if bucket_key not in buckets:
+            buckets[bucket_key] = []
+            fingerprints[bucket_key] = fingerprint
+            group_keys[bucket_key] = group_key
+        buckets[bucket_key].append(record)
 
     groups: list[FindingGroup] = []
-    for key, items in buckets.items():
+    for bucket_key, items in buckets.items():
         primary = min(items, key=_primary_sort_key)
-        seen_envs: list[str] = []
-        for item in items:
-            env = item.environment_display_name
-            if env is not None and env not in seen_envs:
-                seen_envs.append(env)
+        environments = tuple(
+            dict.fromkeys(
+                item.environment_display_name
+                for item in items
+                if item.environment_display_name is not None
+            )
+        )
         groups.append(
             FindingGroup(
-                key=key,
-                fingerprint=fingerprints[key],
+                key=group_keys[bucket_key],
+                fingerprint=fingerprints[bucket_key],
                 primary=primary,
                 records=tuple(items),
-                environments=tuple(seen_envs),
+                environments=environments,
                 includes_code_assessment=any(item.source == "code" for item in items),
             )
         )

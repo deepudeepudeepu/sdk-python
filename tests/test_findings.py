@@ -208,6 +208,18 @@ def test_collect_findings_filters_and_validation_edge_cases() -> None:
     with pytest.raises(ValueError, match="Unknown min_severity"):
         collect_findings(detail, min_severity="SEVERE")
 
+    with pytest.raises(ValueError, match="Unknown min_severity"):
+        collect_findings(empty_outcome, min_severity="SEVERE")
+
+    for kwargs in (
+        {"environments": "staging"},
+        {"risk_domains": "authorization"},
+        {"lifecycle_states": "NEW"},
+        {"validations": b"CONFIRMED"},
+    ):
+        with pytest.raises(TypeError, match="collection of strings"):
+            collect_findings(detail, **kwargs)  # type: ignore[arg-type]
+
 
 def test_group_findings_merges_fingerprints_and_preserves_unfingerprinted() -> None:
     detail = models.CustomerReviewDetail.from_dict(_rich_review_payload())
@@ -229,6 +241,36 @@ def test_group_findings_merges_fingerprints_and_preserves_unfingerprinted() -> N
     assert note_group.primary.id == FINDING_D
     assert note_group.environments == ("production",)
     assert note_group.includes_code_assessment is False
+
+
+def test_group_findings_keeps_multiple_unfingerprinted_and_synthetic_keys_distinct() -> None:
+    collision_key = f"finding:environment:{ASSESSMENT_STAGING}:{FINDING_A}:0"
+    payload = fixtures.review("COMPLETED")
+    payload["assessments"] = [
+        {
+            **fixtures.assessment("COMPLETED"),
+            "id": str(ASSESSMENT_STAGING),
+            "environment_display_name": "staging",
+            "findings": [
+                _finding(FINDING_A, severity="WARNING", claim="Un-fingerprinted one"),
+                _finding(FINDING_B, severity="WARNING", claim="Un-fingerprinted two"),
+                _finding(
+                    FINDING_C,
+                    severity="SERIOUS",
+                    claim="Fingerprinted matching synthetic format",
+                    fingerprint=collision_key,
+                ),
+            ],
+        }
+    ]
+    detail = models.CustomerReviewDetail.from_dict(payload)
+    groups = group_findings(collect_findings(detail))
+
+    assert len(groups) == 3
+    assert groups[0].fingerprint == collision_key
+    assert groups[0].primary.id == FINDING_C
+    assert [g.primary.id for g in groups[1:]] == [FINDING_A, FINDING_B]
+    assert all(g.fingerprint is None and len(g.records) == 1 for g in groups[1:])
 
 
 def test_group_findings_prefers_environment_when_severities_tie() -> None:
